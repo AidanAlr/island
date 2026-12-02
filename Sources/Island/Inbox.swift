@@ -248,12 +248,36 @@ final class T3Watcher: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
     }
 
+    /// The last rows read, and when the database had last changed then.
+    private var rows: [WaitingThread]?
+    private var stamp: Date?
+    private var fetchedAt = Date.distantPast
+
     private func poll() {
+        guard !Screens.away, !fetching else { return }
+        // Unchanged database: reuse the rows (update() still times its
+        // 5-second wait). Re-read every 30s anyway: the query depends on now.
+        let stamp = databaseStamp(Self.database)
+        if let stamp, stamp == self.stamp, Date().timeIntervalSince(fetchedAt) < 30 {
+            update(rows)
+            return
+        }
+        fetching = true
         DispatchQueue.global(qos: .utility).async {
             let threads = Self.fetch()
-            DispatchQueue.main.async { self.update(threads) }
+            DispatchQueue.main.async {
+                self.fetching = false
+                if threads != nil {
+                    self.rows = threads
+                    self.stamp = stamp
+                    self.fetchedAt = Date()
+                }
+                self.update(threads)
+            }
         }
     }
+
+    private var fetching = false
 
     private func update(_ rows: [WaitingThread]?) {
         guard let rows else { return }

@@ -60,18 +60,56 @@ struct LiveWings: View {
     }
 }
 
-struct Spinner: View {
+/// A turning arc. Core Animation turns it in the render server, so a spinner
+/// in the wings costs Island no work per frame (a SwiftUI TimelineView here
+/// re-rendered the whole island 30 times a second for as long as agents ran).
+struct Spinner: NSViewRepresentable {
     var size: CGFloat = 11
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
-            Circle()
-                .trim(from: 0, to: 0.7)
-                .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                .frame(width: size, height: size)
-                .rotationEffect(.degrees(turn * 360))
-        }
+    func makeNSView(context: Context) -> SpinnerView { SpinnerView(size: size) }
+    func updateNSView(_ view: SpinnerView, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SpinnerView, context: Context) -> CGSize? {
+        CGSize(width: size, height: size)
+    }
+}
+
+final class SpinnerView: NSView {
+    private let arc = CAShapeLayer()
+
+    init(size: CGFloat) {
+        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        wantsLayer = true
+        let line: CGFloat = 1.8
+        arc.frame = bounds
+        arc.path = CGPath(ellipseIn: bounds.insetBy(dx: line / 2, dy: line / 2), transform: nil)
+        arc.strokeEnd = 0.7
+        arc.fillColor = nil
+        arc.strokeColor = NSColor.white.withAlphaComponent(0.85).cgColor
+        arc.lineWidth = line
+        arc.lineCap = .round
+        layer?.addSublayer(arc)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        arc.frame = bounds
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, arc.animation(forKey: "turn") == nil else { return }
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        turn.fromValue = 0
+        turn.toValue = -2 * Double.pi  // clockwise
+        turn.duration = 0.9
+        turn.repeatCount = .infinity
+        turn.isRemovedOnCompletion = false
+        // Every frame the overlay changes is a WindowServer composite; left
+        // alone this runs at 120 Hz on ProMotion screens. 30 is what it had.
+        turn.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
+        arc.add(turn, forKey: "turn")
     }
 }
 

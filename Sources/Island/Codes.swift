@@ -29,7 +29,7 @@ final class EmailCodes {
     }
 
     private func poll() {
-        guard !busy else { return }
+        guard !busy, !Screens.away else { return }
         busy = true
         DispatchQueue.global(qos: .utility).async {
             let mails = Self.fetch()

@@ -32,6 +32,7 @@ final class NotificationMirror {
         timer = nil
         self.apps = apps
         lastID = nil
+        read = nil
         start()
     }
 
@@ -56,12 +57,20 @@ final class NotificationMirror {
         }
     }
 
+    /// The database's change time at the last good read, and what was tracked
+    /// then: with neither changed there is nothing new to read.
+    private var read: (stamp: Date, tracked: [Int])?
+
     private func poll() {
+        guard !Screens.away else { return }
         let after = lastID
         let tracked = tracked()
+        let stamp = databaseStamp(Self.database)
+        if let stamp, let read, read.stamp == stamp, read.tracked == tracked, lastID != nil { return }
         DispatchQueue.global(qos: .utility).async {
             let result = Self.fetch(after: after, apps: self.apps, tracked: tracked)
             DispatchQueue.main.async {
+                self.read = result != nil ? stamp.map { ($0, tracked) } : nil
                 self.handle(result)
                 guard let present = result?.present else { return }
                 let gone = Set(tracked).subtracting(present)
