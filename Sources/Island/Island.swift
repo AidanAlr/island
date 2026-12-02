@@ -65,6 +65,7 @@ final class Island: NSObject, NSApplicationDelegate {
     private var hoverTimer: Timer?
     private var hoverSince: Date?
     private var hoverLeftAt: Date?
+    private var lastHoverTick: HoverTick?
     /// Opened from the keyboard, so moving the mouse doesn't close it.
     private var homePinned = false
     /// The next panel was opened from the keyboard and should take ↑ ↓ ⏎.
@@ -148,6 +149,7 @@ final class Island: NSObject, NSApplicationDelegate {
             self?.updateBar()
             self?.updateLive()
         }
+        Screens.watch()
         watcher.start()
         fullScreen.onChange = { [weak self] in self?.updateLive() }
         fullScreen.start()
@@ -226,6 +228,7 @@ final class Island: NSObject, NSApplicationDelegate {
         hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             self?.checkHover()
         }
+        hoverTimer?.tolerance = 0.01
         // Closing or opening the lid, or plugging a display, moves the notch
         // screen and the whole coordinate space: re-park the island on it.
         NotificationCenter.default.addObserver(
@@ -281,7 +284,7 @@ final class Island: NSObject, NSApplicationDelegate {
     /// joins the call (or opens the event) on click, or Caps then ⏎.
     private func checkMeetings() {
         let config = Config.shared
-        guard config.meetingReminders != false else { return }
+        guard config.meetingReminders != false, !Screens.away else { return }
         agenda.reloadIfAllowed()
         let now = Date()
         for event in agenda.events where !remindedMeetings.contains(event.id) {
@@ -579,6 +582,11 @@ final class Island: NSObject, NSApplicationDelegate {
     /// Resting on the notch opens the overview; leaving it closes it again.
     private func checkHover() {
         let mouse = NSEvent.mouseLocation
+        // Nothing moved, nothing pending: the answer is the same as last tick.
+        let tick = HoverTick(mouse: mouse, buttons: NSEvent.pressedMouseButtons, open: state.open,
+                             busy: busy, pinned: homePinned, wings: wingsVisible)
+        if tick == lastHoverTick, hoverSince == nil, hoverLeftAt == nil { return }
+        lastHoverTick = tick
         let now = Date()
 
         if case .home = state.content, state.open {
@@ -1209,6 +1217,7 @@ final class Island: NSObject, NSApplicationDelegate {
     // MARK: Grok banners
 
     private func pollGrok() {
+        guard !Screens.away else { return }
         grokQueue.async { [weak self] in
             guard let self else { return }
             let events = self.grok.poll()
@@ -1240,4 +1249,14 @@ final class Island: NSObject, NSApplicationDelegate {
         if event.kind == .needsYou { m.sound = "Glass" }
         return m
     }
+}
+
+/// What checkHover() last looked at.
+private struct HoverTick: Equatable {
+    var mouse: NSPoint
+    var buttons: Int
+    var open: Bool
+    var busy: Bool
+    var pinned: Bool
+    var wings: Bool
 }
