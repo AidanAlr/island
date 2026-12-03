@@ -73,6 +73,8 @@ final class IslandState: ObservableObject {
     @Published var keyboard = false
     /// The row highlighted with the arrow keys (a thread or an event id).
     @Published var selected: String?
+    /// The panel was opened from the overview: a back button returns to it.
+    @Published var back = false
     /// Caps Lock was pressed on a banner: it stays up and ⏎ opens it.
     @Published var armed = false
     /// Agents working or waiting: shown as wings beside the notch while closed.
@@ -121,6 +123,7 @@ struct IslandView: View {
     let onPickSound: (String) -> Void
     let onPickBluetooth: (String) -> Void
     let onOpenSettings: () -> Void
+    let onBack: () -> Void
 
     var body: some View {
         let quiet = state.content.width < islandWidth
@@ -163,6 +166,15 @@ struct IslandView: View {
                     .padding(.trailing, 14)
                     .frame(width: width, height: state.notch.height, alignment: .trailing)
                     .opacity(state.showContent ? 1 : 0)
+            }
+
+            // In a panel opened from the overview, the way back, left of the notch.
+            if state.open, state.back, !HomeLayout.gearInFooter {
+                BackButton(action: onBack)
+                    .padding(.leading, 14)
+                    .frame(width: width, height: state.notch.height, alignment: .leading)
+                    .opacity(state.showContent ? 1 : 0)
+                    .transition(.opacity)
             }
 
             if compact, let device = state.device {

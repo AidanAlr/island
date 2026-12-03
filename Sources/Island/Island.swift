@@ -121,7 +121,8 @@ final class Island: NSObject, NSApplicationDelegate {
             onPickFocus: { [weak self] id in self?.pickFocus(id) },
             onPickSound: { [weak self] id in self?.pickSound(id) },
             onPickBluetooth: { [weak self] id in self?.pickBluetooth(id) },
-            onOpenSettings: { [weak self] in self?.openSettings() }))
+            onOpenSettings: { [weak self] in self?.openSettings() },
+            onBack: { [weak self] in self?.goBack() }))
         // The island sizes the window itself; don't let SwiftUI resize it too.
         host.sizingOptions = []
         panel.contentView = host
@@ -392,6 +393,8 @@ final class Island: NSObject, NSApplicationDelegate {
             content(for: panel) { [weak self] content in
                 self?.morph(to: content)
                 self?.watchOutsideClicks()
+                // The command bar is its own shape, with the keyboard: no way back from it.
+                withAnimation(.easeOut(duration: 0.15)) { self?.state.back = panel != .composer }
             }
         } else if Date().timeIntervalSince(closedByOutsideClickAt) < 0.4 {
             // A click on the bar item also counts as an outside click; that
@@ -403,6 +406,13 @@ final class Island: NSObject, NSApplicationDelegate {
         } else {
             show(panel)
         }
+    }
+
+    /// From a panel opened from the overview, back to the overview.
+    private func goBack() {
+        guard state.open, state.back else { return }
+        state.back = false
+        content(for: .home) { [weak self] content in self?.morph(to: content) }
     }
 
     private func show(_ panel: Panel) {
@@ -759,6 +769,8 @@ final class Island: NSObject, NSApplicationDelegate {
     }
 
     private func watchOutsideClicks() {
+        // Going back and into another widget gets here again: one monitor, not one per visit.
+        if let monitor = outsideClickMonitor { NSEvent.removeMonitor(monitor) }
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
             [weak self] _ in
             self?.closedByOutsideClickAt = Date()
@@ -1018,6 +1030,7 @@ final class Island: NSObject, NSApplicationDelegate {
 
         state.notch = notch
         state.content = content
+        state.back = false
         state.armed = false
         // Esc closes panels and the overview. Banners leave it alone: they
         // appear while you're typing, and Esc belongs to that app.
@@ -1083,6 +1096,7 @@ final class Island: NSObject, NSApplicationDelegate {
         }
         releaseNumbers()
         state.armed = false
+        state.back = false
         expandTimer?.cancel()
         bannerHovered = false
         Trigger.captureEscape(nil)

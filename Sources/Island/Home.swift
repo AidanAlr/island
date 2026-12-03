@@ -408,6 +408,25 @@ private struct ControlCard: View {
     }
 }
 
+/// Beside the notch, on the left, in a panel opened from the overview: back to the overview.
+struct BackButton: View {
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white.opacity(hovered ? 0.9 : 0.45))
+                .frame(width: 24, height: HomeLayout.gearHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hovered = $0 }
+        .help("Back to the overview")
+    }
+}
+
 /// The overview's gear: opens settings, where widgets are switched on and
 /// off. With the keyboard, its "," keycap sits beside it.
 struct SettingsGear: View {
