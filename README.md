@@ -123,7 +123,7 @@ through its web page, so it breaks when OpenAI changes the page.
 mirrored app (Slack) with one row per channel or DM from the last day, showing
 the latest message and how many came in, then everything else. Click a row to
 open it (Slack opens on the right workspace; Slack doesn't store which channel
-a notification came from).
+a notification came from). **Clear all** at the top empties the list for good.
 
 <p align="center">
   <img src="docs/screenshots/inbox.png" width="428" alt="Inbox with waiting threads and recent messages">

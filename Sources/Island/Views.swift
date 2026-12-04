@@ -84,11 +84,17 @@ final class IslandState: ObservableObject {
     @Published var live: LiveCounts?
     /// Headphones that just connected: take over the wings for a few seconds.
     @Published var device: ConnectedDevice?
-    /// Spotify is playing: its cover and a wave sit in the wings.
+    /// Spotify is playing: its cover sits in the left wing, the artist and a wave in the right.
     @Published var music = false
+    /// How much wider the right wing is, for the artist's name. 0 without music.
+    @Published var artistRoom: CGFloat = 0
 
     var liveHeight: CGFloat { max(notch.height, LiveLayout.minHeight) }
-    var liveWidth: CGFloat { notch.width + LiveLayout.wing * 2 }
+    /// Headphones connecting take the wings over, both narrow.
+    private var extra: CGFloat { device == nil ? artistRoom : 0 }
+    var liveWidth: CGFloat { notch.width + LiveLayout.wing * 2 + extra }
+    /// The wings are centred on the notch; a wider right wing moves the middle of the shape.
+    var liveShift: CGFloat { extra / 2 }
     /// The notch (or, on screens without one, a sliver at the top centre).
     @Published var notch = CGSize(width: 200, height: 0)
 }
@@ -122,6 +128,7 @@ struct IslandView: View {
     let onOpenAgent: (String) -> Void
     let onOpenStackGroup: (String) -> Void
     let onClearStack: () -> Void
+    let onClearInbox: () -> Void
     let onPickFocus: (String?) -> Void
     let onPickSound: (String) -> Void
     let onPickBluetooth: (String) -> Void
@@ -138,12 +145,14 @@ struct IslandView: View {
         let width = state.open ? state.content.width : compact ? state.liveWidth : state.notch.width
         let height = state.open ? state.notch.height + state.content.height + state.footer
             : compact ? state.liveHeight : state.notch.height
+        let shift = compact ? state.liveShift : 0
         ZStack(alignment: .top) {
             StackPeeks(count: state.open ? state.content.peeks : 0, width: width, height: height, radius: radius)
             shape
                 .fill(Color.black)
                 .overlay(FrontEdge(radius: radius, shown: state.open && state.content.peeks > 0))
                 .frame(width: width, height: height)
+                .offset(x: shift)
                 .shadow(color: .black.opacity(state.open ? quiet ? 0.2 : 0.45 : 0), radius: 14, y: 6)
             // Content is clipped to the shape, so the island reveals it as it
             // grows and old/new content cross-fade inside it when it changes.
@@ -161,6 +170,7 @@ struct IslandView: View {
             }
             .frame(width: width, height: height, alignment: .top)
             .clipShape(shape)
+            .offset(x: shift)
             .opacity(state.showContent ? 1 : 0)
 
             // The overview's gear, in the strip to the right of the notch.
@@ -194,6 +204,7 @@ struct IslandView: View {
                     player: player, live: state.live, notchWidth: state.notch.width,
                     openPlayer: { onOpenPanel(.player) }, openAgents: { onOpenPanel(.agents) })
                     .frame(width: width, height: height)
+                    .offset(x: shift)
                     .transition(.opacity)
             } else if compact, let live = state.live {
                 LiveWings(counts: live, notchWidth: state.notch.width)
@@ -224,7 +235,7 @@ struct IslandView: View {
                 .onTapGesture(perform: onMessageTap)
                 .onHover(perform: onMessageHover)
         case .inbox:
-            InboxView(history: history, selected: state.selected, onOpenEntry: onOpenEntry)
+            InboxView(history: history, selected: state.selected, onOpenEntry: onOpenEntry, onClear: onClearInbox)
         case .calendar:
             AgendaView(agenda: agenda, selected: state.selected, onOpen: onOpenURL)
         case .agents:
@@ -612,10 +623,10 @@ struct Equalizer: View {
 }
 
 
-/// The wings while Spotify plays: the cover left, agents right. Agents
-/// matter more, so the right wing shows the most urgent of: threads needing
-/// you, threads working, threads finished unread; the music's wave only when
-/// no agent is active.
+/// The wings while Spotify plays: the cover left, the artist and agents
+/// right. Agents matter more than the wave, so the right end shows the most
+/// urgent of: threads needing you, threads working, threads finished unread;
+/// the music's wave only when no agent is active.
 struct MusicWings: View {
     @ObservedObject var player: Player
     let live: LiveCounts?
@@ -638,12 +649,16 @@ struct MusicWings: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .onTapGesture(perform: openPlayer)
-            Spacer(minLength: notchWidth)
-            agents
-                .frame(width: LiveLayout.wing)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { live == nil ? openPlayer() : openAgents() }
+            Color.clear.frame(width: notchWidth)
+            // Whatever the artist's name was given, then the usual wing.
+            HStack(spacing: 0) {
+                Marquee(text: player.artist, weight: .medium, color: .white.opacity(0.55), alignment: .trailing)
+                    .padding(.leading, LiveLayout.artistGap)
+                agents.frame(width: LiveLayout.wing)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { live == nil ? openPlayer() : openAgents() }
         }
         .font(.system(size: 12, weight: .semibold).monospacedDigit())
         .foregroundStyle(.white)
@@ -672,5 +687,77 @@ struct MusicWings: View {
             Equalizer(playing: player.playing, tint: player.tint)
                 .scaleEffect(0.8)
         }
+    }
+}
+
+/// One line of text in whatever width it's given. Too long to fit, it rests,
+/// scrolls round to its start and rests again, fading at the edges.
+struct Marquee: View {
+    let text: String
+    let weight: NSFont.Weight
+    let color: Color
+    /// Where text that fits sits.
+    let alignment: Alignment
+    private static let size: CGFloat = 11
+    private static let gap: CGFloat = 28
+
+    static func width(of text: String, weight: NSFont.Weight) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width)
+    }
+
+    var body: some View {
+        let textWidth = Self.width(of: text, weight: weight)
+        GeometryReader { geo in
+            if textWidth <= geo.size.width {
+                label.frame(width: geo.size.width, height: geo.size.height, alignment: alignment)
+            } else {
+                Scroller(distance: textWidth + Self.gap) {
+                    HStack(spacing: Self.gap) {
+                        label
+                        label
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
+                .mask(LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0), .init(color: .black, location: 0.08),
+                        .init(color: .black, location: 0.9), .init(color: .clear, location: 1),
+                    ],
+                    startPoint: .leading, endPoint: .trailing))
+                // A new song starts from its beginning.
+                .id(text)
+            }
+        }
+    }
+
+    private var label: some View {
+        Text(text)
+            .font(.system(size: Self.size, weight: Font.Weight(weight)))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    /// Slides its content left by `distance`, over and over, pausing between.
+    private struct Scroller<Content: View>: View {
+        let distance: CGFloat
+        @ViewBuilder let content: Content
+        @State private var offset: CGFloat = 0
+
+        var body: some View {
+            content
+                .offset(x: offset)
+                .onAppear {
+                    withAnimation(.linear(duration: distance / 24).delay(2).repeatForever(autoreverses: false)) {
+                        offset = -distance
+                    }
+                }
+        }
+    }
+}
+
+private extension Font.Weight {
+    init(_ weight: NSFont.Weight) {
+        self = weight == .semibold ? .semibold : weight == .medium ? .medium : .regular
     }
 }

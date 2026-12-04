@@ -118,6 +118,7 @@ final class Island: NSObject, NSApplicationDelegate {
             },
             onOpenStackGroup: { [weak self] key in self?.openStackGroup(key) },
             onClearStack: { [weak self] in self?.close() },
+            onClearInbox: { [weak self] in self?.clearInbox() },
             onPickFocus: { [weak self] id in self?.pickFocus(id) },
             onPickSound: { [weak self] id in self?.pickSound(id) },
             onPickBluetooth: { [weak self] id in self?.pickBluetooth(id) },
@@ -287,6 +288,10 @@ final class Island: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.screensChanged() }
         player.$playing.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateLive() }
+            .store(in: &subscriptions)
+        // A new artist is a new width for the right wing.
+        player.$artist.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateLive() }
             .store(in: &subscriptions)
         player.refresh()
@@ -643,6 +648,14 @@ final class Island: NSObject, NSApplicationDelegate {
         if id == BluetoothView.power { bluetooth.setPower(!bluetooth.powered) } else { bluetooth.toggle(id) }
     }
 
+    /// Empties the inbox and closes the panel up around "Nothing yet".
+    private func clearInbox() {
+        history.clear()
+        state.selected = nil
+        guard state.open, case .inbox = state.content else { return }
+        morph(to: .inbox(height: InboxView.height(history)))
+    }
+
     /// Devices came or went while the Sound or Bluetooth panel was open.
     private func resizeControls() {
         guard state.open else { return }
@@ -752,11 +765,14 @@ final class Island: NSObject, NSApplicationDelegate {
         let notch = notchSize(of: screen)
         var width = notch.height > 0 ? notch.width : 200
         var height = max(notch.height, 4)
+        var shift: CGFloat = 0
         if wingsVisible, panel.isVisible, panel.screen == screen {
             width = state.liveWidth
             height = state.liveHeight
+            shift = state.liveShift
         }
-        return NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height, width: width, height: height + 1)
+        return NSRect(
+            x: screen.frame.midX - width / 2 + shift, y: screen.frame.maxY - height, width: width, height: height + 1)
     }
 
     /// The visible island, without the panel's shadow margin.
@@ -1142,14 +1158,26 @@ final class Island: NSObject, NSApplicationDelegate {
         let counts = quiet || watcher.running.isEmpty && watcher.waiting.isEmpty
             ? nil : LiveCounts(running: watcher.running.count, needs: needs, done: done)
         let music = !quiet && player.playing
-        guard counts != state.live || music != state.music else { return }
+        let room = music ? LiveLayout.artistRoom(player.artist) : 0
+        guard counts != state.live || music != state.music || room != state.artistRoom else { return }
         let appearing = !wingsVisible
-        if !busy, appearing, counts != nil || music { showLive() }
+        // The artist's name widens the right wing: the window grows before
+        // it does, and shrinks only once it has closed back up.
+        let widening = room > state.artistRoom, narrowing = room < state.artistRoom
+        if !busy, appearing || widening, counts != nil || music { showLive(artistRoom: room) }
         withAnimation(.spring(response: 0.34 * slowmo, dampingFraction: 0.82)) {
             state.live = counts
             state.music = music
+            state.artistRoom = room
         }
-        if !busy, !wingsVisible { hideWingsIfIdle() }
+        if !busy, !wingsVisible {
+            hideWingsIfIdle()
+        } else if narrowing {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * slowmo) { [weak self] in
+                guard let self, !self.busy, !self.state.open, self.wingsVisible else { return }
+                self.showLive()
+            }
+        }
     }
 
     private var wingsVisible: Bool { state.live != nil || state.device != nil || state.music }
@@ -1203,11 +1231,14 @@ final class Island: NSObject, NSApplicationDelegate {
     }
 
     /// Parks the closed island on the notch screen, sized to the wings.
-    private func showLive() {
+    private func showLive(artistRoom: CGFloat? = nil) {
         guard let screen = NSScreen.screens.first(where: { $0.auxiliaryTopLeftArea != nil }) ?? NSScreen.main
         else { return }
         state.notch = notchSize(of: screen)
-        let width = state.liveWidth
+        // Centred on the notch like every other shape of the island, so as
+        // wide on the left as the artist's name makes the right wing; the
+        // left of it is empty and lets clicks through.
+        let width = state.notch.width + (LiveLayout.wing + (artistRoom ?? state.artistRoom)) * 2
         let height = state.liveHeight
         panel.setFrame(
             NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height, width: width, height: height),
