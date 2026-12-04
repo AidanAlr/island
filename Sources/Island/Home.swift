@@ -408,7 +408,8 @@ private struct ControlCard: View {
     }
 }
 
-/// Beside the notch, on the left, in a panel opened from the overview: back to the overview.
+/// In a panel opened from the overview: back to the overview. Left of the
+/// notch, or under the panel on a screen without one.
 struct BackButton: View {
     let action: () -> Void
     @State private var hovered = false

@@ -391,10 +391,9 @@ final class Island: NSObject, NSApplicationDelegate {
             close()
         } else if case .home = state.content, state.open {
             content(for: panel) { [weak self] content in
-                self?.morph(to: content)
-                self?.watchOutsideClicks()
                 // The command bar is its own shape, with the keyboard: no way back from it.
-                withAnimation(.easeOut(duration: 0.15)) { self?.state.back = panel != .composer }
+                self?.morph(to: content, back: panel != .composer)
+                self?.watchOutsideClicks()
             }
         } else if Date().timeIntervalSince(closedByOutsideClickAt) < 0.4 {
             // A click on the bar item also counts as an outside click; that
@@ -411,8 +410,7 @@ final class Island: NSObject, NSApplicationDelegate {
     /// From a panel opened from the overview, back to the overview.
     private func goBack() {
         guard state.open, state.back else { return }
-        state.back = false
-        content(for: .home) { [weak self] content in self?.morph(to: content) }
+        content(for: .home) { [weak self] content in self?.morph(to: content, back: false) }
     }
 
     private func show(_ panel: Panel) {
@@ -763,7 +761,7 @@ final class Island: NSObject, NSApplicationDelegate {
 
     /// The visible island, without the panel's shadow margin.
     private var islandFrame: NSRect {
-        let height = state.notch.height + state.content.height
+        let height = state.notch.height + state.content.height + state.footer
         let width = state.content.width
         return NSRect(x: panel.frame.midX - width / 2, y: panel.frame.maxY - height, width: width, height: height + 1)
     }
@@ -1047,15 +1045,22 @@ final class Island: NSObject, NSApplicationDelegate {
     }
 
     /// Grows (or shrinks) the open island into other content without closing.
+    /// back: whether the new content has a way back to the overview; nil keeps it as it is.
     private func morph(
-        to content: Content, animation: Animation = .spring(response: 0.34 * slowmo, dampingFraction: 0.86)
+        to content: Content, back: Bool? = nil,
+        animation: Animation = .spring(response: 0.34 * slowmo, dampingFraction: 0.86)
     ) {
         releaseNumbers()
         captureListNumbers()
         // Grow the window first (it's transparent), shrink it only once the
         // shape has finished, so the window edge never cuts the animation.
-        setFrame(contentHeight: max(content.height, state.content.height))
-        withAnimation(animation) { state.content = content }
+        let back = back ?? state.back
+        let footer = back && HomeLayout.gearInFooter ? HomeLayout.gearHeight + HomeLayout.spacing : 0
+        setFrame(contentHeight: max(content.height + footer, state.content.height + state.footer))
+        withAnimation(animation) {
+            state.content = content
+            state.back = back
+        }
         if case .composer = content {
             // From the overview: its Esc capture would swallow the field's.
             Trigger.captureEscape(nil)
@@ -1064,7 +1069,7 @@ final class Island: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * slowmo) { [weak self] in
             // Whatever is showing by then: a stack may have changed again.
             guard let self, self.state.open, self.state.content.key == content.key else { return }
-            self.setFrame(contentHeight: self.state.content.height)
+            self.setFrame(contentHeight: self.state.content.height + self.state.footer)
         }
     }
 

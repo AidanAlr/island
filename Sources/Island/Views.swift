@@ -75,6 +75,9 @@ final class IslandState: ObservableObject {
     @Published var selected: String?
     /// The panel was opened from the overview: a back button returns to it.
     @Published var back = false
+    /// A screen without a notch has no room beside it, so the back button
+    /// gets a row under the panel instead, like the overview's gear.
+    var footer: CGFloat { back && HomeLayout.gearInFooter ? HomeLayout.gearHeight + HomeLayout.spacing : 0 }
     /// Caps Lock was pressed on a banner: it stays up and ⏎ opens it.
     @Published var armed = false
     /// Agents working or waiting: shown as wings beside the notch while closed.
@@ -133,7 +136,7 @@ struct IslandView: View {
             bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
         let compact = !state.open && (state.live != nil || state.device != nil || state.music)
         let width = state.open ? state.content.width : compact ? state.liveWidth : state.notch.width
-        let height = state.open ? state.notch.height + state.content.height
+        let height = state.open ? state.notch.height + state.content.height + state.footer
             : compact ? state.liveHeight : state.notch.height
         ZStack(alignment: .top) {
             StackPeeks(count: state.open ? state.content.peeks : 0, width: width, height: height, radius: radius)
@@ -168,11 +171,16 @@ struct IslandView: View {
                     .opacity(state.showContent ? 1 : 0)
             }
 
-            // In a panel opened from the overview, the way back, left of the notch.
-            if state.open, state.back, !HomeLayout.gearInFooter {
+            // In a panel opened from the overview, the way back: left of the
+            // notch, or in a row under the panel on a screen without one.
+            if state.open, state.back {
+                let footer = HomeLayout.gearInFooter
                 BackButton(action: onBack)
-                    .padding(.leading, 14)
-                    .frame(width: width, height: state.notch.height, alignment: .leading)
+                    .padding(.leading, footer ? 16 : 14)
+                    .padding(.bottom, footer ? HomeLayout.spacing : 0)
+                    .frame(
+                        width: width, height: footer ? height : state.notch.height,
+                        alignment: footer ? .bottomLeading : .leading)
                     .opacity(state.showContent ? 1 : 0)
                     .transition(.opacity)
             }
