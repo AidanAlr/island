@@ -2,12 +2,18 @@ import AppKit
 import SwiftUI
 
 /// What hovering the notch shows: one tile each for the next event, the inbox
-/// and Spotify. Clicking a tile grows the island into that panel.
+/// and Spotify. Clicking a tile grows the island into that panel, except
+/// Spotify's, which has its controls and progress on the tile.
 enum HomeLayout {
     static let tileHeight: CGFloat = 89
     static let controlHeight: CGFloat = 50
     static let gearHeight: CGFloat = 20
     static let spacing: CGFloat = 8
+    /// Spotify's tile holds a whole player, so it takes more of its row than
+    /// the tile beside it.
+    static let spotifyWidth: CGFloat = 220
+    /// The cover, title and artist on Spotify's tile; its controls take the rest.
+    static let trackWidth: CGFloat = 70
     /// The settings gear sits beside the notch. A screen without a notch has
     /// no room up there, so the gear gets a row under the widgets instead.
     /// Set as the overview opens, from the screen it opens on.
@@ -94,7 +100,9 @@ struct HomeView: View {
         VStack(spacing: HomeLayout.spacing) {
             ForEach(HomeLayout.rows(widgets.filter(\.isTile)), id: \.self) { row in
                 HStack(spacing: HomeLayout.spacing) {
-                    ForEach(row, id: \.self) { tile($0) }
+                    ForEach(row, id: \.self) { widget in
+                        tile(widget).frame(width: widget == .spotify && row.count == 2 ? HomeLayout.spotifyWidth : nil)
+                    }
                 }
                 .frame(height: HomeLayout.tileHeight)
             }
@@ -134,10 +142,11 @@ struct HomeView: View {
                 notifications
             }
         case .spotify:
+            // Everything the player does is on the tile, so there's nothing to open.
             Tile(
                 icon: widget.symbol, label: "Spotify", key: key(widget),
-                wave: player.running && !player.title.isEmpty ? (player.playing, player.tint) : nil
-            ) { open(.player) } content: {
+                bare: hasTrack, action: nil
+            ) {
                 spotify
             }
         case .agents:
@@ -256,30 +265,66 @@ struct HomeView: View {
         }
     }
 
+    private var hasTrack: Bool { player.running && !player.title.isEmpty }
+
+    /// The whole player, on a tile with no header: cover and track on the
+    /// left; the three controls over a seekable bar and its times on the right.
     @ViewBuilder private var spotify: some View {
-        if player.running, !player.title.isEmpty {
-            HStack(alignment: .center, spacing: 8) {
-                if let art = player.artwork {
-                    Image(nsImage: art)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+        if hasTrack {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .top, spacing: 0) {
+                        Group {
+                            if let art = player.artwork {
+                                Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
+                            } else {
+                                Color.white.opacity(0.1)
+                            }
+                        }
                         .frame(width: 32, height: 32)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    // One line each: a long title cuts off rather than wrapping
-                    // and pushing the cover and button out of line.
+                        Spacer(minLength: 0)
+                        if let key = key(.spotify) { Keycap(text: "\(key)") }
+                    }
+                    Spacer(minLength: 3)
+                    // One line each: a long title cuts off rather than wrapping.
                     primary(player.title, lines: 1)
                     secondary(player.artist)
                 }
-                Spacer(minLength: 2)
-                CircleButton(symbol: player.playing ? "pause.fill" : "play.fill", tint: .white) {
-                    player.send("playpause")
+                .frame(width: HomeLayout.trackWidth, alignment: .leading)
+                // The controls get whatever the track leaves.
+                VStack(spacing: 4) {
+                    HStack(spacing: 0) {
+                        transport("shuffle", size: 10.5, tint: mode(player.shuffling), action: player.toggleShuffle)
+                        transport("backward.fill", size: 13) { player.send("previous track") }
+                        transport(player.playing ? "pause.fill" : "play.fill", size: 19) { player.send("playpause") }
+                        transport("forward.fill", size: 13) { player.send("next track") }
+                        transport("repeat", size: 10.5, tint: mode(player.repeating), action: player.toggleRepeat)
+                    }
+                    Progress(player: player, compact: true)
                 }
+                .frame(maxWidth: .infinity)
             }
         } else {
             primary("Not playing")
         }
+    }
+
+    /// Shuffle and repeat: the cover's colour while on, dim while off.
+    private func mode(_ on: Bool) -> Color { on ? player.tint : .white.opacity(0.4) }
+
+    private func transport(
+        _ symbol: String, size: CGFloat, tint: Color = .white, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(maxWidth: .infinity)
+                .frame(height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
     }
 
     private func primary(_ text: String, lines: Int = 2) -> some View {
@@ -317,44 +362,42 @@ private struct Tile<Content: View>: View {
     let icon: String
     let label: String
     let key: Int?
-    /// In place of the icon: the music's wave (moving while it plays), in its colour.
-    var wave: (playing: Bool, tint: Color)? = nil
-    let action: () -> Void
+    /// No header: the content has the whole tile.
+    var bare = false
+    /// Opens the tile's panel. Nil for a tile that does everything itself:
+    /// it doesn't light up under the pointer or take clicks.
+    let action: (() -> Void)?
     @ViewBuilder let content: Content
     @State private var hovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 5) {
-                if let wave {
-                    Equalizer(playing: wave.playing, tint: wave.tint)
-                        .scaleEffect(0.55)
-                        .frame(width: 10, height: 11)
-                } else {
+            if !bare {
+                HStack(spacing: 5) {
                     Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+                    Text(label.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.5)
+                    Spacer(minLength: 0)
+                    if let key {
+                        Text("\(key)")
+                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.7))
+                            .frame(width: 17, height: 17)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.12)))
+                    }
                 }
-                Text(label.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.5)
-                Spacer(minLength: 0)
-                if let key {
-                    Text("\(key)")
-                        .font(.system(size: 10, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.7))
-                        .frame(width: 17, height: 17)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.12)))
-                }
+                .foregroundStyle(.white.opacity(0.4))
+                Spacer(minLength: 6)
             }
-            .foregroundStyle(.white.opacity(0.4))
-            Spacer(minLength: 6)
             content
         }
         .padding(11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.white.opacity(hovered ? 0.12 : 0.07)))
+                .fill(Color.white.opacity(hovered && action != nil ? 0.12 : 0.07)))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onHover { hovered = $0 }
-        .onTapGesture(perform: action)
+        .onTapGesture { action?() }
         .animation(.easeOut(duration: 0.15), value: hovered)
     }
 }

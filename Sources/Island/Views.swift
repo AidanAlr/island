@@ -531,29 +531,32 @@ struct PressStyle: ButtonStyle {
 
 struct Progress: View {
     @ObservedObject var player: Player
+    /// On the overview's tile: a thinner bar with the times under it.
+    var compact = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
             let position = player.position(at: context.date)
             let fraction = player.duration > 0 ? position / player.duration : 0
-            HStack(spacing: 10) {
-                Text(format(position))
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.15))
-                        Capsule().fill(Color.white).frame(width: geo.size.width * fraction)
+            Group {
+                if compact {
+                    VStack(spacing: 0) {
+                        SeekBar(player: player, fraction: fraction, thickness: 3, height: 10)
+                        HStack {
+                            Text(format(position))
+                            Spacer(minLength: 0)
+                            Text("-" + format(player.duration - position))
+                        }
                     }
-                    .frame(height: 5)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { location in
-                        player.seek(to: location.x / geo.size.width * player.duration)
+                } else {
+                    HStack(spacing: 10) {
+                        Text(format(position))
+                        SeekBar(player: player, fraction: fraction)
+                        Text("-" + format(player.duration - position))
                     }
                 }
-                .frame(height: 14)
-                Text("-" + format(player.duration - position))
             }
-            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .font(.system(size: compact ? 9.5 : 11, weight: .medium).monospacedDigit())
             .foregroundStyle(.white.opacity(0.5))
         }
     }
@@ -561,6 +564,30 @@ struct Progress: View {
     private func format(_ seconds: Double) -> String {
         let s = max(0, Int(seconds))
         return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// The track's progress; a click anywhere along it seeks there.
+struct SeekBar: View {
+    let player: Player
+    let fraction: Double
+    var thickness: CGFloat = 5
+    var height: CGFloat = 14
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.15))
+                Capsule().fill(Color.white).frame(width: geo.size.width * fraction)
+            }
+            .frame(height: thickness)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { location in
+                player.seek(to: location.x / geo.size.width * player.duration)
+            }
+        }
+        .frame(height: height)
     }
 }
 

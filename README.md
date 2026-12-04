@@ -143,7 +143,8 @@ status bar item.
 
 **Hover the notch** (or press Caps Lock, see below) for an overview: your next
 event (with Join), your agents, Spotify and your latest notification. Click a tile to open
-it; move away to close.
+it; move away to close. The Spotify tile is the player itself: shuffle, previous,
+play/pause, next, repeat and a progress bar you can click to seek, with nothing to open.
 
 On a Mac with a notch the island grows out of it; on other screens it grows out
 of the top edge. It appears on whichever screen the mouse is on.
